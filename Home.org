@@ -1,1 +1,116 @@
-Welcome to the doc-tools wiki!
+#+OPTIONS: toc:nil
+#+begin_export markdown
+---
+layout: page
+title: Doc-scroll developer notes
+menubar_toc: true
+toc_title: Table of contents
+---
+#+end_export
+
+* Developer notes
+
+This page contains notes about the design and workings of doc-scroll.
+
+** Reasons why doc-scroll uses overlays
+
+Emacs can show images via text properties or overlays. Using text
+properties should be faster, although after [[https://git.savannah.gnu.org/cgit/emacs.git/commit/?id=647c36cbfa485e54bbe8e4f0825b4fc3be7c5706][the latests works on
+overlays]] the difference probably is small. An important difference is
+that for text-properties there is no mechanism to display different
+text-properties in different windows of the same buffer, while for
+overlays, different windows can display different overlays by setting
+the overlay [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Overlay-Properties.html#index-window-_0028overlay-property_0029][window display property]].
+
+Another additional, but not essential, reason to use overlays is that
+Emacs provides a function [[help:overlays-in][overlays-in]] that greatly simplifies the
+logic for dynamically displaying images ([[https://github.com/dalanicolai/image-roll.el][image-roll]], a precursor to
+doc-scroll, does not use this function and instead reimplements the
+logic in lisp, because the author (me) was not aware of the
+=overlays-in= function at the time of its development). Another
+library that is required for independently displaying a single buffer
+in two windows is the [[help:image-mode][image-mode]] library, as explained in the next
+section.
+
+** Why doc-scroll uses image-mode and how it works
+Except for [[help:window-parameters][window-parameters]], emacs provides no window local variables
+in a way similar to buffer local variables. However, a way to manage,
+for a single buffer, displaying images differently in different
+windows, is provided by the not very well documented
+[[help:image-mode-winprops][image-mode-winprops]]. As described in [[help:image-mode-winprops][its docstring]], a winprops object
+has the shape =(WINDOW . ALIST)=. Three important points that are not
+mentioned in the image-mode-winprops docstring are:
+
+- for image-mode-winprops to work, the buffer local variable should be a
+  list
+- the function [[help:image-mode-reapply-winprops][image-mode-reapply-winprops]] or a similar function
+  should have been added to the [[help:window-configuration-change-hook][window-configuration-change-hook]]
+- image-mode-winprops runs the [[help:image-mode-new-window-functions][image-mode-new-window-functions]]
+  function, passing it the =winprops= as its argument
+
+Doc-scroll does not use the [[help:image-mode-setup-winprops][image-mode-setup-winprops]] function to set
+up the winprops, as it would add image-mode-reapply-winprops to the
+window-configuration-change-hook. Instead doc-scroll add
+=doc-scroll-redisplay= to that hook.
+
+Doc scroll only has =doc-scroll-new-window-function= in the
+image-mode-new-window-functions hook.
+
+** Initialization
+When opening a document, doc-scroll mode is activated (either via
+[[help:auto-mode-alist][auto-mode-alist]] or via [[help:magic-mode-alist][magic-mode-alist]]) in the buffer before the
+buffer is displayed in any window. [[help:doc-scroll-mode][doc-scroll-mode]] sets up (adds) the
+hook functions and then runs [[help:doc-scroll-new-window-function][doc-scroll-new-window-function]] via
+[[help:image-mode-new-window-functions][image-mode-new-window-functions]] by running [[help:image-mode-winprops][image-mode-winprops]].
+
+The image-mode-new-window-functions creates a (single column) grid of
+overlays, and because the buffer is not yet displayed in a window,
+these overlays are added in the alist associated to =t= in the
+[[help:image-mode-winprops-alist][image-mode-winprops-alist]] (see also [[help:image-mode-winprops][image-mode-winprops]]
+docstring). Subsequently, when the buffer gets displayed, the
+[[help:image-mode-new-window-functions][image-mode-new-window-functions]] is called again from the
+[[help:window-configuration-change-hook][window-configuration-change-hook]] and another set of overlays is
+created that are given the [[https://www.gnu.org/software/emacs/manual/html_node/elisp/Overlay-Properties.html#index-window-_0028overlay-property_0029][window display property]] so that they only
+apply to the 'current window'. For each extra window in which the
+buffer gets displayed, the window-configuration-change-hook and
+image-mode-new-window-functions take care that new 'window local
+overlays' get created.
+
+** Image grid
+The image grid is created by adding groups of characters as
+placeholders in a similar configuration as the final image grid. As it
+is not possible to have different contents (text) in a single buffer,
+doc-scroll uses a configuration that can support multiple 'grid
+configurations'. To make possible to display the buffer with a
+different number of columns in different windows, each line, by
+default, contains 120 (1 x 2 x 3 x 4 x 5) characters so that a grid
+with a nultiple of any combination of these numbers of columns can be
+displayed by moving the overlays ([[help:move-overlay][move-overlay]]).
+
+** Relative scroll
+In order to display a certain page we must move point to the correct
+line for efficiency (instead of merely adapting the vscroll, see [[https:https://lists.gnu.org/archive/html/emacs-devel/2022-04/msg01237.html][this
+message by Po Lu]]). To scroll the page to a certain location, the
+window vscroll should be set additionally. The window-vscroll is given
+either in units of character height or in pixels (doc-scroll always
+uses pixeils). However, to make sure that the document is always
+redisplayed for different sizes/fit/zoom/magnification at the correct
+location, the amount of scroll should be given as a fraction of the
+current displayed page size. For that doc-scroll uses the function
+[[help:doc-scroll-set-window-fscroll][doc-scroll-set-window-fscroll]] (will be renamed to pscroll, where p for
+page units. f in fscroll stands for fraction).
+
+** COMMENT History
+Over the past years, I have done quite some hacking on Emacs its document
+reading and editing features. Over time, I have come up with some nice solution
+for displaying documents. The solution implements continuous scroll and
+multi-column page display. Unfortunately, it is not straightforward, to make
+packages, like doc-view, pdf-tools and djvu, compatible with this 'enhanced
+display engine'. Now, although continuous scroll and multi column page display
+are not crucial features, it would still be nice to implement the 'enhanced
+display engine' into Emacs, so that it can be used for viewing various types of
+documents.
+
+
+
+
