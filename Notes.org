@@ -1,0 +1,7 @@
+* Normalized coordinates
+We would like to get info about the 'raw' values coming from the
+server (i.e. raw numbers from pdf file). However, the coords are
+normalized by the client (Emacs) before pushed to the
+=doc-scroll-structured-text= list.
+
+
